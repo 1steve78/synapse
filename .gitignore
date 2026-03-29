@@ -30,14 +30,18 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
-.env*.local
+# local env files and secrets
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
 
 # typescript
 *.tsbuildinfo
 
 app-example
 
-# generated native folders
-/ios
-/android
+# native projects
+# Keep native source folders trackable when the project is prebuilt/ejected.
+# Ignore native build artifacts in the platform-specific .gitignore files instead.
