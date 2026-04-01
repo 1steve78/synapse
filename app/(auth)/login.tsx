@@ -104,7 +104,30 @@ export default function LoginScreen() {
         if (error) throw error;
       }
     } catch (e: any) {
-      setErrorMsg(e.message);
+      // Log full error details for debugging
+      console.error('[Auth] Error:', {
+        message: e?.message,
+        status: e?.status,
+        name: e?.name,
+      });
+
+      // Show user-friendly messages for common error types
+      const msg: string = e?.message ?? '';
+      if (
+        msg.toLowerCase().includes('network request failed') ||
+        msg.toLowerCase().includes('failed to fetch') ||
+        msg.toLowerCase().includes('network error')
+      ) {
+        setErrorMsg('Unable to connect. Check your internet connection and try again.');
+      } else if (msg.toLowerCase().includes('invalid login credentials')) {
+        setErrorMsg('Incorrect email or password. Please try again.');
+      } else if (msg.toLowerCase().includes('email not confirmed')) {
+        setErrorMsg('Please confirm your email before signing in.');
+      } else if (msg.toLowerCase().includes('user already registered')) {
+        setErrorMsg('An account with this email already exists. Try signing in.');
+      } else {
+        setErrorMsg(msg || 'Something went wrong. Please try again.');
+      }
     } finally {
       setLoading(false);
     }

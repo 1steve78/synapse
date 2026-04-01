@@ -28,13 +28,18 @@ export default function ModalScreen() {
   };
 
   return (
-    <KeyboardAvoidingView 
-      style={styles.container} 
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <View style={styles.header}>
         <Text style={styles.headerTitle}>New Habit</Text>
-        <TouchableOpacity style={styles.closeButton} onPress={() => router.back()}>
+        <TouchableOpacity
+          style={styles.closeButton}
+          onPress={() => router.back()}
+          accessibilityLabel="Close"
+          accessibilityRole="button"
+        >
           <Ionicons name="close" size={24} color={colors.text} />
         </TouchableOpacity>
       </View>
@@ -48,13 +53,18 @@ export default function ModalScreen() {
           value={title}
           onChangeText={setTitle}
           autoFocus={true}
+          maxLength={60}
+          returnKeyType="done"
+          onSubmitEditing={handleSave}
         />
         <Text style={styles.hint}>Keep it simple and actionable. You can change it later.</Text>
 
-        <TouchableOpacity 
-          style={[styles.saveButton, (!title.trim() || isSubmitting) && styles.saveButtonDisabled]} 
+        <TouchableOpacity
+          style={[styles.saveButton, (!title.trim() || isSubmitting) && styles.saveButtonDisabled]}
           onPress={handleSave}
           disabled={!title.trim() || isSubmitting}
+          accessibilityLabel="Create habit"
+          accessibilityRole="button"
         >
           <Text style={styles.saveButtonText}>Create Habit</Text>
         </TouchableOpacity>

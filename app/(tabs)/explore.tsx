@@ -1,5 +1,4 @@
 import { Ionicons } from '@expo/vector-icons';
-import Constants from 'expo-constants';
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
@@ -14,6 +13,8 @@ import {
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { Colors } from '../../constants/Colors';
 import { generatePromptContext } from '../../lib/ai-context';
+import { apiFetch, friendlyError, getChatApiUrl } from '../../lib/api';
+import { callNvidiaDirect } from '../../lib/nvidia';
 import { requestNotificationPermission, scheduleDailyReminder } from '../../lib/notifications';
 import { calculateGlobalStreak, getTodayStr } from '../../lib/streak';
 import { buildWeeklyReport, generateWeeklyReflectionContext } from '../../lib/weekly-reflection';
@@ -68,31 +69,38 @@ export default function InsightsScreen() {
     return `${displayHour}:${m.toString().padStart(2, '0')} ${period}`;
   };
 
-  // ─── API URL helper ──────────────────────────────────────────────────────────
-  const getApiUrl = () => {
-    const hostUri = Constants?.expoConfig?.hostUri;
-    if (hostUri) return `http://${hostUri}/api/chat`;
-    if (Platform.OS !== 'web') return 'http://10.0.2.2:8081/api/chat';
-    return '/api/chat';
+  // ─── AI helper: send a chat request (dev proxy or direct) ─────────────────
+  const sendChatRequest = async (messages: { role: 'user' | 'assistant'; content: string }[], context: string) => {
+    const chatUrl = getChatApiUrl();
+    if (chatUrl) {
+      console.log('[Insights] Using dev proxy:', chatUrl);
+      const { data, error } = await apiFetch<{ content?: string; error?: string }>(chatUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages, context }),
+      });
+      if (error) throw new Error(error);
+      return data?.content ?? null;
+    } else {
+      console.log('[Insights] Production mode – calling NVIDIA directly.');
+      const { content, error } = await callNvidiaDirect(messages, context);
+      if (error) throw new Error(error);
+      return content;
+    }
   };
 
   // ─── AI Insight ──────────────────────────────────────────────────────────────
   const handleGetInsight = async () => {
     setLoadingInsight(true);
     try {
-      const response = await fetch(getApiUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [{ role: 'user', content: 'In one short sentence, summarize my current habit progress.' }],
-          context: generatePromptContext(),
-        }),
-      });
-      const data = await response.json();
-      if (data.content) setInsight(data.content);
-    } catch (err) {
-      console.error(err);
-      setInsight('Unable to load insight. Check connection.');
+      const content = await sendChatRequest(
+        [{ role: 'user', content: 'In one short sentence, summarize my current habit progress.' }],
+        generatePromptContext(),
+      );
+      setInsight(content ?? 'No insight returned.');
+    } catch (err: any) {
+      console.error('[Insights] AI Insight error:', err?.message ?? err);
+      setInsight(friendlyError(err?.message));
     } finally {
       setLoadingInsight(false);
     }
@@ -104,19 +112,14 @@ export default function InsightsScreen() {
     try {
       const report = buildWeeklyReport(habits, checkIns);
       const contextStr = generateWeeklyReflectionContext(report, habits);
-      const response = await fetch(getApiUrl(), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: [{ role: 'user', content: 'Write my weekly reflection based on the data.' }],
-          context: contextStr,
-        }),
-      });
-      const data = await response.json();
-      if (data.content) setWeeklyReflection(data.content);
-    } catch (err) {
-      console.error(err);
-      setWeeklyReflection('Unable to generate reflection. Check your connection.');
+      const content = await sendChatRequest(
+        [{ role: 'user', content: 'Write my weekly reflection based on the data.' }],
+        contextStr,
+      );
+      setWeeklyReflection(content ?? 'No reflection returned.');
+    } catch (err: any) {
+      console.error('[Insights] Weekly Reflection error:', err?.message ?? err);
+      setWeeklyReflection(friendlyError(err?.message));
     } finally {
       setLoadingReflection(false);
     }
@@ -173,6 +176,7 @@ export default function InsightsScreen() {
       <TouchableOpacity
         style={styles.insightCard}
         onPress={!loadingInsight ? handleGetInsight : undefined}
+        disabled={loadingInsight}
         activeOpacity={0.7}
       >
         {loadingInsight ? (

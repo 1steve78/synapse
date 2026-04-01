@@ -1,11 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useBottomTabBarHeight } from '@react-navigation/bottom-tabs';
-import Constants from 'expo-constants';
 import React, { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useColorScheme, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '../../constants/Colors';
 import { generatePromptContext } from '../../lib/ai-context';
+import { apiFetch, friendlyError, getChatApiUrl } from '../../lib/api';
+import { callNvidiaDirect } from '../../lib/nvidia';
 import { useUserStore } from '../../stores/useUserStore';
 
 const TYPING_INTERVAL_MS = 16;
@@ -102,7 +103,7 @@ export default function CoachScreen() {
 
   const handleSend = async () => {
     if (!inputText.trim()) return;
-    
+
     const userMessage = { id: Date.now(), role: 'user', text: inputText.trim() };
     const newMessages = [...messages, userMessage];
     setMessages(newMessages);
@@ -113,29 +114,39 @@ export default function CoachScreen() {
 
     try {
       const contextStr = generatePromptContext();
-      const apiMessages = newMessages.map(m => ({ role: m.role, content: m.text }));
+      const apiMessages = newMessages
+        .slice(-20) // cap history to avoid large payloads
+        .map(m => ({ role: m.role as 'user' | 'assistant', content: m.text }));
 
-      const hostUri = Constants?.expoConfig?.hostUri;
-      let apiUrl = hostUri ? `http://${hostUri}/api/chat` : '/api/chat';
-      if (!hostUri && Platform.OS !== 'web') apiUrl = 'http://10.0.2.2:8081/api/chat';
+      let assistantText: string;
+      const chatUrl = getChatApiUrl();
 
-      const response = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ messages: apiMessages, context: contextStr }),
-      });
-
-      const data = await response.json();
-      const assistantText = data.error
-        ? `Error: ${data.error}`
-        : data.content ?? "Syn couldn't put together a reply just now.";
+      if (chatUrl) {
+        // ── Development: proxy via Expo Router API route ──────────────────
+        console.log('[Coach] Using dev proxy:', chatUrl);
+        const { data, error } = await apiFetch<{ content?: string; error?: string }>(chatUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messages: apiMessages, context: contextStr }),
+        });
+        if (error) {
+          assistantText = friendlyError(error);
+        } else {
+          assistantText = data?.content ?? "Syn couldn't put together a reply just now.";
+        }
+      } else {
+        // ── Production: call NVIDIA NIM directly from the device ──────────
+        console.log('[Coach] Production mode – calling NVIDIA directly.');
+        const { content, error } = await callNvidiaDirect(apiMessages, contextStr);
+        assistantText = error ? friendlyError(error) : (content ?? "Syn couldn't put together a reply just now.");
+      }
 
       stopThinkingBubble();
       await animateAssistantMessage(assistantText);
     } catch (err: any) {
-      console.error(err);
+      console.error('[Coach] Unexpected error:', err?.message ?? err);
       stopThinkingBubble();
-      await animateAssistantMessage("Hmm, I couldn't connect right now. Check if your API route is running.");
+      await animateAssistantMessage(friendlyError(err?.message));
     } finally {
       stopThinkingBubble();
       setIsTyping(false);
@@ -240,11 +251,16 @@ export default function CoachScreen() {
             onChangeText={setInputText}
             editable={!isTyping}
             multiline
+            maxLength={500}
+            accessibilityLabel="Message input"
           />
           <TouchableOpacity
             style={[styles.sendButton, isTyping && { opacity: 0.5 }]}
             onPress={handleSend}
             disabled={isTyping}
+            accessibilityLabel="Send message"
+            accessibilityRole="button"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Ionicons name="arrow-up" size={20} color={colors.background} />
           </TouchableOpacity>

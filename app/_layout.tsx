@@ -3,7 +3,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import 'react-native-reanimated';
 import { useEffect, useState } from 'react';
-
+import { ActivityIndicator, View } from 'react-native';
 
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { supabase } from '@/lib/supabase';
@@ -57,7 +57,13 @@ export default function RootLayout() {
   }, [session, initialized, segments]);
 
   if (!initialized) {
-    return null;
+    // Show a minimal splash while Supabase session is resolved
+    // to avoid a blank white/black flash on cold start
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0e0e0e' }}>
+        <ActivityIndicator size="large" color="#FFE135" />
+      </View>
+    );
   }
 
   return (
